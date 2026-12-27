@@ -41,6 +41,27 @@
     'audio-capture': 'Could not record audio on this device.',
   };
 
+  var statusEl = null;
+
+  function status(msg) {
+    try {
+      if (!msg) {
+        if (statusEl && statusEl.parentNode) statusEl.parentNode.removeChild(statusEl);
+        statusEl = null;
+        return;
+      }
+      if (!statusEl) {
+        statusEl = document.createElement('div');
+        statusEl.style.cssText =
+          'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:2147483000;' +
+          'background:rgba(27,42,74,.94);color:#fff;font:600 13px/1.2 -apple-system,system-ui,sans-serif;padding:8px 14px;' +
+          'border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.25);';
+        document.body.appendChild(statusEl);
+      }
+      statusEl.textContent = msg;
+    } catch (e) {}
+  }
+
   function toast(msg) {
     try {
       var d = document.createElement('div');
@@ -75,6 +96,7 @@
     this._done = false;
     this._mr = null;
     this._ctx = null;
+    this._peak = 0;
   }
 
   Rec.prototype.start = function () {
@@ -82,9 +104,10 @@
     if (self._started) return;
 
     // A second tap on the mic while recording means "stop and send what I said".
-    if (active && active !== self && active._mr && active._mr.state === 'recording') {
+    if (active && active !== self && !active._done) {
       self._started = true;
       self._done = true; // this instance stays quiet; the running one delivers the text
+      active._stopWhenReady = true;
       active.stop();
       return;
     }
@@ -146,6 +169,10 @@
           return;
         }
         if (self.onstart) self.onstart();
+        if (self._stopWhenReady) {
+          self.stop();
+          return;
+        }
         self._watch(stream);
       })
       .catch(function () {
@@ -203,6 +230,7 @@
           sum += v * v;
         }
         var rms = Math.sqrt(sum / buf.length);
+        if (rms > self._peak) self._peak = rms;
         if (rms > 0.03) {
           heard = true;
           quietSince = 0;
@@ -228,6 +256,11 @@
 
   Rec.prototype._transcribe = function (blob) {
     var self = this;
+    if (self._peak < 0.012) {
+      self._fail('no-speech'); // nothing was said: don't send silence to be guessed at
+      return;
+    }
+    status('Transcribing…');
     var reader = new FileReader();
     reader.onload = function () {
       var dataUrl = String(reader.result || '');
@@ -240,7 +273,9 @@
           return r.ok ? r.json() : null;
         })
         .then(function (j) {
+          status('');
           var text = j && j.data && j.data.text ? String(j.data.text).trim() : '';
+          text = clean(text);
           if (!text) {
             self._fail('no-speech');
             return;
@@ -251,16 +286,31 @@
           self._finish();
         })
         .catch(function () {
+          status('');
           self._fail('network');
         });
     };
     reader.onerror = function () {
+      status('');
       self._fail('audio-capture');
     };
     reader.readAsDataURL(blob);
   };
 
+  function clean(text) {
+    var t = String(text || '').trim();
+    if (!t) return '';
+    // The learner is speaking English. Anything with no Latin letters is the model guessing.
+    if (!/[A-Za-z]/.test(t)) return '';
+    if (/^(thank you|thanks) for watching/i.test(t)) return '';
+    if (/subtitles? by|amara\.org|transcribed by/i.test(t)) return '';
+    t = t.replace(/\s+/g, ' ').replace(/^[-–—,\s]+/, '').trim();
+    if (t.split(' ').length > 60) t = t.split(' ').slice(0, 60).join(' ');
+    return t;
+  }
+
   Rec.prototype._fail = function (code) {
+    status('');
     if (this._done || this._failed) return;
     this._failed = true;
     if (NOTES[code]) toast(NOTES[code]);

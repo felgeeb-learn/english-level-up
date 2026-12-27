@@ -385,6 +385,41 @@
     },
   };
 
+  // Actions that need a language model. They go to a small Cloudflare Worker
+  // (free Workers AI allowance) instead of this browser. If that is
+  // unreachable, the app gets the same answer it used to get: "no AI here".
+  var AI_ENDPOINT = 'https://english-level-up-ai.felgeeb-learn.workers.dev';
+  var AI_ACTIONS = { coachReply: 1, checkWriting: 1, getReadUnit: 1 };
+
+  function aiCall(action, args) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 60000) : null;
+    return realFetch(AI_ENDPOINT + '/' + action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: args || {} }),
+      signal: ctrl ? ctrl.signal : undefined,
+    })
+      .then(function (r) {
+        if (timer) clearTimeout(timer);
+        if (!r.ok) return null;
+        return r.text();
+      })
+      .then(function (txt) {
+        if (!txt) return null;
+        try {
+          var parsed = JSON.parse(txt);
+          return parsed && parsed.data ? parsed : null;
+        } catch (e) {
+          return null;
+        }
+      })
+      .catch(function () {
+        if (timer) clearTimeout(timer);
+        return null;
+      });
+  }
+
   function respond(obj, status) {
     return new Response(JSON.stringify(obj), {
       status: status || 200,
@@ -406,6 +441,12 @@
         }
         var action = body.action;
         var args = body.args || {};
+        if (AI_ACTIONS[action]) {
+          return aiCall(action, args).then(function (res) {
+            if (res) return respond(res, 200);
+            return respond(AI_UNAVAILABLE, 403);
+          });
+        }
         var handler = handlers[action];
         if (!handler) return Promise.resolve(respond({ error: 'unknown action ' + action }, 400));
         var db = load();

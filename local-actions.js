@@ -394,8 +394,6 @@
   function aiCall(action, args) {
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 60000) : null;
-    var dbg = (window.__eluAI = window.__eluAI || []);
-    dbg.push({ step: 'start', action: action });
     return realFetch(AI_ENDPOINT + '/' + action, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -404,7 +402,6 @@
     })
       .then(function (r) {
         if (timer) clearTimeout(timer);
-        dbg.push({ step: 'response', action: action, status: r.status });
         if (!r.ok) return null;
         return r.text();
       })
@@ -414,13 +411,11 @@
           var parsed = JSON.parse(txt);
           return parsed && parsed.data ? parsed : null;
         } catch (e) {
-          dbg.push({ step: 'parse-fail', action: action });
           return null;
         }
       })
       .catch(function (e) {
         if (timer) clearTimeout(timer);
-        dbg.push({ step: 'error', action: action, err: String(e) });
         return null;
       });
   }

@@ -31,6 +31,37 @@
     return '';
   }
 
+
+  var active = null;
+
+  var NOTES = {
+    'not-allowed': 'Microphone blocked. Allow it from the aA menu in the address bar, then tap the mic again.',
+    'no-speech': 'No speech heard. Tap the mic and speak clearly.',
+    network: 'Could not reach the speech service. Check the connection and try again.',
+    'audio-capture': 'Could not record audio on this device.',
+  };
+
+  function toast(msg) {
+    try {
+      var d = document.createElement('div');
+      d.textContent = msg;
+      d.style.cssText =
+        'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;' +
+        'background:#1b2a4a;color:#fff;font:500 14px/1.35 -apple-system,system-ui,sans-serif;padding:12px 14px;' +
+        'border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);opacity:0;transition:opacity .2s ease;';
+      document.body.appendChild(d);
+      requestAnimationFrame(function () {
+        d.style.opacity = '1';
+      });
+      setTimeout(function () {
+        d.style.opacity = '0';
+        setTimeout(function () {
+          if (d.parentNode) d.parentNode.removeChild(d);
+        }, 400);
+      }, 6000);
+    } catch (e) {}
+  }
+
   function Rec() {
     this.lang = 'en-GB';
     this.interimResults = false;
@@ -42,11 +73,39 @@
     this.onstart = null;
     this.onaudioend = null;
     this._done = false;
+    this._mr = null;
+    this._ctx = null;
   }
 
   Rec.prototype.start = function () {
     var self = this;
-    if (self._done) return;
+    if (self._started) return;
+
+    // A second tap on the mic while recording means "stop and send what I said".
+    if (active && active !== self && active._mr && active._mr.state === 'recording') {
+      self._started = true;
+      self._done = true; // this instance stays quiet; the running one delivers the text
+      active.stop();
+      return;
+    }
+
+    self._started = true;
+    active = self;
+    setTimeout(function () {
+      self.stop(); // hard limit: the recording always ends
+    }, 13000);
+
+    // The audio context has to be created inside the tap, or iOS keeps it suspended.
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        self._ctx = new AC();
+        if (self._ctx.resume) self._ctx.resume();
+      }
+    } catch (e) {
+      self._ctx = null;
+    }
+
     navigator.mediaDevices
       .getUserMedia({ audio: true })
       .then(function (stream) {
@@ -57,6 +116,7 @@
         } catch (e) {
           mr = new MediaRecorder(stream);
         }
+        self._mr = mr;
         var chunks = [];
         mr.ondataavailable = function (ev) {
           if (ev.data && ev.data.size) chunks.push(ev.data);
@@ -67,29 +127,40 @@
               t.stop();
             } catch (e) {}
           });
+          self._closeCtx();
           if (self._aborted) {
             self._finish();
             return;
           }
           var blob = new Blob(chunks, { type: mr.mimeType || 'audio/mp4' });
+          if (!blob.size) {
+            self._fail('audio-capture');
+            return;
+          }
           self._transcribe(blob);
         };
         try {
-          mr.start();
+          mr.start(250);
         } catch (e) {
           self._fail('audio-capture');
           return;
         }
         if (self.onstart) self.onstart();
-        self._watch(mr, stream);
+        self._watch(stream);
       })
       .catch(function () {
+        self._closeCtx();
         self._fail('not-allowed');
       });
   };
 
   Rec.prototype.stop = function () {
-    if (this._mr && this._mr.state !== 'inactive') this._mr.stop();
+    var mr = this._mr;
+    if (mr && mr.state && mr.state !== 'inactive') {
+      try {
+        mr.stop();
+      } catch (e) {}
+    }
   };
 
   Rec.prototype.abort = function () {
@@ -97,15 +168,28 @@
     this.stop();
   };
 
-  Rec.prototype._watch = function (mr, stream) {
+  Rec.prototype._closeCtx = function () {
+    if (this._ctx && this._ctx.close) {
+      try {
+        this._ctx.close();
+      } catch (e) {}
+    }
+    this._ctx = null;
+  };
+
+  Rec.prototype._watch = function (stream) {
     var self = this;
     var started = Date.now();
     var heard = false;
     var quietSince = 0;
-    var ctx = null;
     var timer = null;
+    var hard = setTimeout(function () {
+      self.stop();
+    }, 12000); // never record forever
+
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var ctx = self._ctx;
+      if (!ctx) throw new Error('no audio context');
       var src = ctx.createMediaStreamSource(stream);
       var analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
@@ -119,7 +203,7 @@
           sum += v * v;
         }
         var rms = Math.sqrt(sum / buf.length);
-        if (rms > 0.035) {
+        if (rms > 0.03) {
           heard = true;
           quietSince = 0;
         } else if (heard) {
@@ -127,21 +211,19 @@
           else if (Date.now() - quietSince > 1100) self.stop();
         }
         if (Date.now() - started > 9000) self.stop();
-        if (!heard && Date.now() - started > 6000) self.stop();
       }, 100);
     } catch (e) {
       setTimeout(function () {
         self.stop();
       }, 6000);
     }
-    mr.addEventListener('stop', function () {
+
+    var cleanup = function () {
       if (timer) clearInterval(timer);
-      if (ctx && ctx.close) {
-        try {
-          ctx.close();
-        } catch (e) {}
-      }
-    });
+      clearTimeout(hard);
+      self._closeCtx();
+    };
+    if (self._mr) self._mr.addEventListener('stop', cleanup);
   };
 
   Rec.prototype._transcribe = function (blob) {
@@ -179,8 +261,9 @@
   };
 
   Rec.prototype._fail = function (code) {
-    if (this._failed) return;
+    if (this._done || this._failed) return;
     this._failed = true;
+    if (NOTES[code]) toast(NOTES[code]);
     if (this.onerror) this.onerror({ error: code, message: code });
     this._finish();
   };
@@ -188,6 +271,7 @@
   Rec.prototype._finish = function () {
     if (this._done) return;
     this._done = true;
+    if (active === this) active = null;
     if (this.onend) this.onend();
   };
 

@@ -443,8 +443,17 @@
         var args = body.args || {};
         if (AI_ACTIONS[action]) {
           return aiCall(action, args).then(function (res) {
-            if (res) return respond(res, 200);
-            return respond(AI_UNAVAILABLE, 403);
+            if (!res) return respond(AI_UNAVAILABLE, 403);
+            // The writing step expects the updated profile state alongside the
+            // feedback, the way the hosted backend returned it.
+            if (action === 'checkWriting' && res.data) {
+              try {
+                res.data.state = view(load(), args.profileId);
+              } catch (e) {
+                /* feedback still shows without it */
+              }
+            }
+            return respond(res, 200);
           });
         }
         var handler = handlers[action];

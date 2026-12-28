@@ -76,12 +76,13 @@
   synth.speak = function (u) {
     unlock();
     var started = false;
+    var finished = false;
     try {
       u.addEventListener('start', function () { started = true; });
-      u.addEventListener('end', function () { started = true; });
+      u.addEventListener('end', function () { started = true; finished = true; });
     } catch (e) {}
     setTimeout(function () {
-      if (started) return;
+      if (started || finished) return;
       // some browsers never fire 'start' even though they are playing, so only
       // retry when nothing is actually being spoken
       try {

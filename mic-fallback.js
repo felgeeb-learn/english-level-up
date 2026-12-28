@@ -338,10 +338,32 @@
             self._fail('no-speech');
             return;
           }
-          if (self._onresult) {
-            self._onresult({ results: [[{ transcript: text, confidence: 1, isFinal: true }]], resultIndex: 0 });
+          var deliver = function () {
+            if (self._onresult) {
+              self._onresult({ results: [[{ transcript: text, confidence: 1, isFinal: true }]], resultIndex: 0 });
+            }
+            self._finish();
+          };
+          var busy = function () {
+            try {
+              return /Coach is thinking/i.test(document.body.innerText);
+            } catch (e) {
+              return false;
+            }
+          };
+          if (!busy()) {
+            deliver();
+            return;
           }
-          self._finish();
+          status('\u0627\u0633\u062a\u0646\u0649 \u0644\u062d\u062f \u0645\u0627 \u0627\u0644\u0645\u062f\u0631\u0628 \u064a\u0631\u062f');
+          var waited = 0;
+          var timer = setInterval(function () {
+            waited += 400;
+            if (!busy() || waited > 20000) {
+              clearInterval(timer);
+              deliver();
+            }
+          }, 400);
         })
         .catch(function () {
           status('');
@@ -421,6 +443,85 @@
   }
   document.addEventListener('touchend', warmMic, { once: true, passive: true });
   document.addEventListener('click', warmMic, { once: true });
+
+  function watchBusySend(btn) {
+    if (!btn || !btn.disabled) return;
+    var thinking = false;
+    try {
+      thinking = /Coach is thinking/i.test(document.body.innerText);
+    } catch (e) {}
+    if (!thinking) return;
+    toast('\u0627\u0633\u062a\u0646\u0649 \u0644\u062d\u062f \u0645\u0627 \u0627\u0644\u0645\u062f\u0631\u0628 \u064a\u0631\u062f \u0648\u0627\u0628\u0639\u062a');
+    var tries = 0;
+    var wait = setInterval(function () {
+      tries += 1;
+      var b = document.querySelector('button[aria-label="Send reply"]');
+      var inp = document.querySelector('input[name="message"]');
+      var busy = false;
+      try {
+        busy = /Coach is thinking/i.test(document.body.innerText);
+      } catch (e) {}
+      if (!b || !inp || tries > 60) {
+        clearInterval(wait);
+        return;
+      }
+      if (!busy && !b.disabled && inp.value.trim()) {
+        clearInterval(wait);
+        b.click();
+      }
+    }, 500);
+  }
+
+  // A disabled button swallows clicks, so watch the touch itself.
+  document.addEventListener(
+    'pointerdown',
+    function (ev) {
+      var el = null;
+      try {
+        el = document.elementFromPoint(ev.clientX, ev.clientY);
+      } catch (e) {}
+      if (!el || !el.closest) return;
+      watchBusySend(el.closest('button[aria-label="Send reply"]'));
+    },
+    true
+  );
+
+  document.addEventListener(
+    'click',
+    function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var btn = t.closest('button[aria-label="Send reply"]');
+      if (!btn || !btn.disabled) return;
+      var thinking = false;
+      try {
+        thinking = /Coach is thinking/i.test(document.body.innerText);
+      } catch (e) {}
+      if (!thinking) return;
+      toast('\u0627\u0633\u062a\u0646\u0649 \u0644\u062d\u062f \u0645\u0627 \u0627\u0644\u0645\u062f\u0631\u0628 \u064a\u0631\u062f \u0648\u0627\u0628\u0639\u062a');
+      // The app drops anything sent while it is answering. Keep the text and
+      // send it ourselves the moment the coach is free.
+      var tries = 0;
+      var wait = setInterval(function () {
+        tries += 1;
+        var b = document.querySelector('button[aria-label="Send reply"]');
+        var inp = document.querySelector('input[name="message"]');
+        var busy = false;
+        try {
+          busy = /Coach is thinking/i.test(document.body.innerText);
+        } catch (e) {}
+        if (!b || !inp || tries > 60) {
+          clearInterval(wait);
+          return;
+        }
+        if (!busy && !b.disabled && inp.value.trim()) {
+          clearInterval(wait);
+          b.click();
+        }
+      }, 500);
+    },
+    true
+  );
 
   function armDone() {
     document.addEventListener('click', onDoneTap, true);

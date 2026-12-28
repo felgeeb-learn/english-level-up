@@ -18,6 +18,21 @@
     } catch (e) {}
   }
 
+  // the bottom nav listens for pointer events, not plain .click()
+  function realClick(el) {
+    if (!el) return;
+    var opts = { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1, isPrimary: true, pointerId: 1, pointerType: 'touch' };
+    try {
+      el.dispatchEvent(new PointerEvent('pointerdown', opts));
+      el.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, opts, { buttons: 0 })));
+    } catch (e) {}
+    try {
+      el.dispatchEvent(new MouseEvent('mousedown', Object.assign({}, opts, { buttons: 1 })));
+      el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, opts, { buttons: 0 })));
+    } catch (e) {}
+    el.click();
+  }
+
   function tabButton(label) {
     var buttons = document.querySelectorAll('nav button, [role="tablist"] button, button');
     for (var i = 0; i < buttons.length; i++) {
@@ -64,7 +79,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         busy = true;
-        try { coach.click(); } catch (e) {}
+        try { realClick(coach); } catch (e) {}
         setTimeout(function () { busy = false; }, 400);
         return;
       }
@@ -82,7 +97,7 @@
         busy = true;
         try {
           card.scrollIntoView({ block: 'center' });
-          card.click();
+          realClick(card);
         } catch (e) {}
         setTimeout(function () { busy = false; }, 600);
         if (!/completed|locked/i.test(card.getAttribute('aria-label') || '')) return;

@@ -84,15 +84,23 @@
   }
 
   function Rec() {
+    var self = this;
     this.lang = 'en-GB';
     this.interimResults = false;
     this.continuous = false;
     this.maxAlternatives = 1;
-    this.onresult = null;
-    this.onerror = null;
-    this.onend = null;
-    this.onstart = null;
-    this.onaudioend = null;
+    this._onresult = null;
+    this._onerror = null;
+    this._onend = null;
+    this._onstart = null;
+    ['onresult', 'onerror', 'onend', 'onstart'].forEach(function (k) {
+      var priv = '_' + k;
+      Object.defineProperty(self, k, {
+        get: function () { return self[priv]; },
+        set: function (v) { if (typeof v === 'function') self[priv] = v; },
+        configurable: true,
+      });
+    });
     this._done = false;
     this._mr = null;
     this._ctx = null;
@@ -117,9 +125,17 @@
     setTimeout(function () {
       self.stop(); // hard limit: the recording always ends
     }, 13000);
-    if (self.onstart) {
+    var origSetTimeout = window.setTimeout;
+    var captured = (self._appTimers = []);
+    window.setTimeout = function (fn, ms) {
+      var id = origSetTimeout.apply(window, arguments);
+      if (ms >= 3000) captured.push(id);
+      return id;
+    };
+    origSetTimeout(function () { window.setTimeout = origSetTimeout; }, 0);
+    if (self._onstart) {
       try {
-        self.onstart();
+        self._onstart();
       } catch (e) {}
     }
 
@@ -194,6 +210,12 @@
   };
 
   Rec.prototype.stop = function () {
+    if (this._appTimers && this._appTimers.length) {
+      this._appTimers.forEach(function (id) {
+        try { clearTimeout(id); } catch (e) {}
+      });
+      this._appTimers = [];
+    }
     var mr = this._mr;
     if (mr && mr.state && mr.state !== 'inactive') {
       try {
@@ -292,8 +314,8 @@
             self._fail('no-speech');
             return;
           }
-          if (self.onresult) {
-            self.onresult({ results: [[{ transcript: text, confidence: 1 }]], resultIndex: 0 });
+          if (self._onresult) {
+            self._onresult({ results: [[{ transcript: text, confidence: 1, isFinal: true }]], resultIndex: 0 });
           }
           self._finish();
         })
@@ -326,7 +348,7 @@
     if (this._done || this._failed) return;
     this._failed = true;
     if (NOTES[code]) toast(NOTES[code]);
-    if (this.onerror) this.onerror({ error: code, message: code });
+    if (this._onerror) this._onerror({ error: code, message: code });
     this._finish();
   };
 
@@ -334,8 +356,25 @@
     if (this._done) return;
     this._done = true;
     if (active === this) active = null;
-    if (this.onend) this.onend();
+    if (this._onend) this._onend();
   };
+
+  function doneButton(node) {
+    if (!node || !node.closest) return null;
+    var el = node.closest('button[aria-label="Done speaking, send"]');
+    if (el) return el;
+    return null;
+  }
+
+  function onDoneTap(ev) {
+    var el = doneButton(ev.target);
+    if (!el) return;
+    if (!active || active._done) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+    active.stop();
+  }
 
   var warmed = false;
   function warmMic() {
@@ -356,6 +395,9 @@
   }
   document.addEventListener('touchend', warmMic, { once: true, passive: true });
   document.addEventListener('click', warmMic, { once: true });
+
+  document.addEventListener('click', onDoneTap, true);
+  document.addEventListener('touchend', onDoneTap, true);
 
   window.SpeechRecognition = Rec;
   window.webkitSpeechRecognition = Rec;

@@ -55,7 +55,7 @@
         statusEl.style.cssText =
           'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:2147483000;' +
           'background:rgba(27,42,74,.94);color:#fff;font:600 13px/1.2 -apple-system,system-ui,sans-serif;padding:8px 14px;' +
-          'border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.25);';
+          'border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:none;';
         document.body.appendChild(statusEl);
       }
       statusEl.textContent = msg;
@@ -69,7 +69,7 @@
       d.style.cssText =
         'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;' +
         'background:#1b2a4a;color:#fff;font:500 14px/1.35 -apple-system,system-ui,sans-serif;padding:12px 14px;' +
-        'border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);opacity:0;transition:opacity .2s ease;';
+        'border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);opacity:0;transition:opacity .2s ease;pointer-events:none;';
       document.body.appendChild(d);
       requestAnimationFrame(function () {
         d.style.opacity = '1';
@@ -122,17 +122,25 @@
 
     self._started = true;
     active = self;
+    armDone();
     setTimeout(function () {
       self.stop(); // hard limit: the recording always ends
     }, 13000);
     var origSetTimeout = window.setTimeout;
     var captured = (self._appTimers = []);
-    window.setTimeout = function (fn, ms) {
-      var id = origSetTimeout.apply(window, arguments);
-      if (ms >= 3000) captured.push(id);
-      return id;
-    };
-    origSetTimeout(function () { window.setTimeout = origSetTimeout; }, 0);
+    if (!window.__eluTimerCapture) {
+      var wrapper = function (fn, ms) {
+        var id = origSetTimeout.apply(window, arguments);
+        if (window.__eluTimerCapture && ms >= 3000) window.__eluTimerCapture.push(id);
+        return id;
+      };
+      window.__eluTimerCapture = captured;
+      window.setTimeout = wrapper;
+      origSetTimeout(function () {
+        if (window.setTimeout === wrapper) window.setTimeout = origSetTimeout;
+        window.__eluTimerCapture = null;
+      }, 0);
+    }
     if (self._onstart) {
       try {
         self._onstart();
@@ -210,6 +218,7 @@
   };
 
   Rec.prototype.stop = function () {
+    var self = this;
     if (this._appTimers && this._appTimers.length) {
       this._appTimers.forEach(function (id) {
         try { clearTimeout(id); } catch (e) {}
@@ -221,12 +230,27 @@
       try {
         mr.stop();
       } catch (e) {}
+      return;
     }
+    // Nothing is recording yet: remember the request and end the session shortly
+    // either way, so the next tap on the mic still works.
+    self._stopWhenReady = true;
+    setTimeout(function () {
+      if (self._done) return;
+      if (self._aborted) self._finish();
+      else self._fail('no-speech');
+    }, 1500);
   };
 
   Rec.prototype.abort = function () {
     this._aborted = true;
     this.stop();
+    if (!this._mr) {
+      var self = this;
+      setTimeout(function () {
+        if (!self._done) self._finish();
+      }, 300);
+    }
   };
 
   Rec.prototype._closeCtx = function () {
@@ -354,6 +378,8 @@
 
   Rec.prototype._finish = function () {
     if (this._done) return;
+    status('');
+    disarmDone();
     this._done = true;
     if (active === this) active = null;
     if (this._onend) this._onend();
@@ -396,8 +422,15 @@
   document.addEventListener('touchend', warmMic, { once: true, passive: true });
   document.addEventListener('click', warmMic, { once: true });
 
-  document.addEventListener('click', onDoneTap, true);
-  document.addEventListener('touchend', onDoneTap, true);
+  function armDone() {
+    document.addEventListener('click', onDoneTap, true);
+    document.addEventListener('touchend', onDoneTap, true);
+  }
+
+  function disarmDone() {
+    document.removeEventListener('click', onDoneTap, true);
+    document.removeEventListener('touchend', onDoneTap, true);
+  }
 
   window.SpeechRecognition = Rec;
   window.webkitSpeechRecognition = Rec;

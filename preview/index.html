@@ -275,7 +275,8 @@ function renderLesson(){
   v.appendChild(learn);
 
   var pr=el('div','card sec'); pr.id='sec-practise';
-  pr.appendChild(el('h2',null,UI.stagePractise+' - '+L.practise.length+' items'));
+  pr.appendChild(el('h2',null,UI.stagePractise));
+  pr.appendChild(el('p','muted',L.practise.length+' items'));
   L.practise.forEach(function(it,ix){
     var box=el('div','wrongq'); box.appendChild(el('div','note','Item '+(ix+1))); mcq(it,box); pr.appendChild(box);
   });
@@ -331,7 +332,8 @@ function renderLesson(){
   v.appendChild(wr);
 
   var rv=el('div','card sec'); rv.id='sec-review';
-  rv.appendChild(el('h2',null,UI.stageReview+' - '+L.review.items.length+' items'));
+  rv.appendChild(el('h2',null,UI.stageReview));
+  rv.appendChild(el('p','muted',L.review.items.length+' items'));
   L.review.items.forEach(function(it,ix){var box=el('div','wrongq'); box.appendChild(el('div','note','Item '+(ix+1))); mcq(it,box); rv.appendChild(box);});
   rv.appendChild(el('p','muted',UI.reviewNote+' '+L.review.nextReview+' - '+L.review.nextReviewAr));
   v.appendChild(rv);

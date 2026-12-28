@@ -117,6 +117,11 @@
     setTimeout(function () {
       self.stop(); // hard limit: the recording always ends
     }, 13000);
+    if (self.onstart) {
+      try {
+        self.onstart();
+      } catch (e) {}
+    }
 
     // The audio context has to be created inside the tap, or iOS keeps it suspended.
     try {
@@ -168,7 +173,6 @@
           self._fail('audio-capture');
           return;
         }
-        if (self.onstart) self.onstart();
         if (self._stopWhenReady) {
           self.stop();
           return;
@@ -177,6 +181,14 @@
       })
       .catch(function () {
         self._closeCtx();
+        if (!self._retried) {
+          self._retried = true;
+          setTimeout(function () {
+            self._started = false;
+            self.start();
+          }, 250);
+          return;
+        }
         self._fail('not-allowed');
       });
   };
@@ -324,6 +336,26 @@
     if (active === this) active = null;
     if (this.onend) this.onend();
   };
+
+  var warmed = false;
+  function warmMic() {
+    if (warmed) return;
+    warmed = true;
+    try {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then(function (stream) {
+          stream.getTracks().forEach(function (t) {
+            try {
+              t.stop();
+            } catch (e) {}
+          });
+        })
+        .catch(function () {});
+    } catch (e) {}
+  }
+  document.addEventListener('touchend', warmMic, { once: true, passive: true });
+  document.addEventListener('click', warmMic, { once: true });
 
   window.SpeechRecognition = Rec;
   window.webkitSpeechRecognition = Rec;

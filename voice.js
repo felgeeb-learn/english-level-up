@@ -45,7 +45,57 @@
   }
 
   var speak = synth.speak.bind(synth);
+  var unlocked = false;
+  var warned = false;
+
+  function warnOnce() {
+    if (warned) return;
+    warned = true;
+    try {
+      var d = document.createElement('div');
+      d.textContent = '\u0645\u0641\u064a\u0634 \u0635\u0648\u062a\u061f \u062a\u0623\u0643\u062f \u0625\u0646 \u0632\u0631\u0627\u0631 \u0627\u0644\u0635\u0627\u0645\u062a (\u0627\u0644\u0633\u0627\u064a\u0644\u0646\u062a) \u0645\u0634 \u0645\u0648\u0644\u0651\u0639 \u0648\u0627\u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u062a';
+      d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:2147483000;' +
+        'background:#1b2a4a;color:#fff;font:600 13px/1.4 system-ui,-apple-system,sans-serif;padding:10px 14px;border-radius:14px;' +
+        'pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.3)';
+      document.body.appendChild(d);
+      setTimeout(function () { d.remove(); }, 7000);
+    } catch (e) {}
+  }
+
+  // iOS keeps speech silent until a real utterance has run once from a tap.
+  function unlock() {
+    if (unlocked) return;
+    unlocked = true;
+    try {
+      var u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0.01;
+      u.rate = 1;
+      speak(u);
+    } catch (e) {}
+  }
   synth.speak = function (u) {
+    unlock();
+    var started = false;
+    try {
+      u.addEventListener('start', function () { started = true; });
+      u.addEventListener('end', function () { started = true; });
+    } catch (e) {}
+    setTimeout(function () {
+      if (started) return;
+      // nothing started: try once more, then tell him about the silent switch
+      try {
+        var retry = new SpeechSynthesisUtterance(String(u.text || ''));
+        retry.lang = u.lang;
+        retry.voice = u.voice;
+        retry.rate = u.rate;
+        retry.volume = u.volume;
+        synth.cancel();
+        speak(retry);
+      } catch (e) {}
+      setTimeout(function () {
+        if (!synth.speaking && !synth.pending) warnOnce();
+      }, 1200);
+    }, 900);
     try {
       var v = choose(u.text);
       if (v) {
@@ -65,7 +115,7 @@
       synth.getVoices();
     } catch (e) {}
   }
-  document.addEventListener('touchstart', warm, { once: true, passive: true });
-  document.addEventListener('click', warm, { once: true });
+  document.addEventListener('touchstart', function () { warm(); unlock(); }, { once: true, passive: true });
+  document.addEventListener('click', function () { warm(); unlock(); }, { once: true });
   if (synth.addEventListener) synth.addEventListener('voiceschanged', warm);
 })();

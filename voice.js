@@ -82,6 +82,11 @@
     } catch (e) {}
     setTimeout(function () {
       if (started) return;
+      // some browsers never fire 'start' even though they are playing, so only
+      // retry when nothing is actually being spoken
+      try {
+        if (synth.speaking || synth.pending) return;
+      } catch (e) {}
       // nothing started: try once more, then tell him about the silent switch
       try {
         var retry = new SpeechSynthesisUtterance(String(u.text || ''));

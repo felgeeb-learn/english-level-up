@@ -1,0 +1,50 @@
+/* Phone refinements for English Level Up.
+   The app's own layout is already responsive; these rules fix the few places
+   where text was cut off or the bottom tab bar crowded on a narrow screen. */
+
+@media (max-width: 520px) {
+  /* Let long names and lesson titles wrap instead of being cut with an ellipsis. */
+  main .truncate {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  /* Bottom tab bar: five tabs, bilingual labels, iPhone home-bar safe area. */
+  nav[aria-label="Main"] {
+    padding-bottom: calc(0.4rem + env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+    gap: 0 !important;
+  }
+
+  nav[aria-label="Main"] button {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    padding-left: 1px !important;
+    padding-right: 1px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.1px;
+  }
+
+  nav[aria-label="Main"] button svg {
+    width: 20px !important;
+    height: 20px !important;
+    margin-bottom: 2px;
+  }
+
+  nav[aria-label="Main"] button span {
+    font-size: 10px !important;
+  }
+}
+
+/* Two-line tab labels (see nav-labels.js) */
+nav[aria-label="Main"] .elu-navlabel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.15;
+  font-size: 10px;
+}

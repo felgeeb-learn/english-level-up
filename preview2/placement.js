@@ -4,7 +4,7 @@
  * Every answer is saved on the phone, so a call or a closed tab loses nothing. */
 (function () {
   var D = window.ELU_PLACEMENT, E = window.EluEngine, S = window.EluSpeech;
-  var LANG_ITEMS = 15;
+  var LANG_ITEMS = 10;
   var NAMES = { language: ['Grammar & words', 'قواعد وكلمات'], reading: ['Reading', 'قراءة'], listening: ['Listening', 'استماع'], writing: ['Writing', 'كتابة'], speaking: ['Speaking', 'محادثة'] };
   var ORDER = ['language', 'reading', 'listening', 'writing', 'speaking'];
   var CUES_AR = 'جاوب على النقط دي وانت بتتكلم';
@@ -151,11 +151,11 @@
       show([
         h('div', { cls: 'hero' }, [
           h('h1', { text: 'Find your English level' }),
-          h('p', { style: 'margin-top:8px', text: 'Reading, listening, writing and speaking — organised like IELTS. You get a CEFR level and an estimated band.' }),
+          h('p', { style: 'margin-top:8px', text: 'About 20 minutes: a short adaptive grammar and vocabulary check, one reading text, one recording, a short piece of writing and a short talk. You get a CEFR level and an estimated band.' }),
           ar('قراءة واستماع وكتابة وكلام، بنظام قريب من IELTS. في الآخر هتعرف مستواك ومعاه band تقديري.'),
         ]),
         h('div', { cls: 'card' }, ORDER.map(function (s, i) {
-          var mins = ['5', '6', '5', '6–22', '4–6'][i];
+          var mins = ['3–4', '3', '3', '6–15', '4–6'][i];
           return h('p', { style: 'display:flex;gap:10px;padding:5px 0;font-weight:600' }, [h('span', { text: NAMES[s][0] }), h('span', { cls: 'dim', lang: 'ar', text: NAMES[s][1] }), h('span', { cls: 'dim', style: 'margin-inline-start:auto', text: mins + ' min' })]);
         })),
         h('div', { cls: 'note' }, [h('p', { text: 'Find a quiet place, turn the sound up, and allow the microphone when asked. Don’t use a dictionary.' }), ar('خليك في مكان هادي، علّي الصوت، واسمح للمايك. ومن غير قاموس عشان النتيجة تطلع حقيقية.')]),
@@ -224,8 +224,10 @@
         X.used.push(set.id);
         var e = E.estimate(X.answers, st.language.theta, 0.9);
         X.theta = e.theta; X.now = null;
-        // Two sets for everyone; a third only when the first two disagree.
-        if (X.used.length >= 3 || (X.used.length === 2 && e.sd < 0.42)) X.done = true;
+        // One set for everyone. A second only when the first is uncertain or
+        // disagrees with the grammar/vocabulary estimate.
+        var unsure = e.sd >= 0.75 || Math.abs(e.theta - st.language.theta) >= 1.0;
+        if (X.used.length >= 2 || !unsure) X.done = true;
         save(); go();
       } }, 'Next · التالي');
       function check() { next.disabled = Object.keys(X.picks).length < set.qs.length; }
@@ -237,7 +239,7 @@
         ? h('div', { cls: 'card passage', tabindex: '0', 'aria-label': 'Reading text' }, h('p', { text: set.text }))
         : player(set, X);
       show([
-        head(kind, Math.min(0.95, (X.used.length + 0.3) / 2.4), h('span', { text: 'Text ' + (X.used.length + 1) })),
+        head(kind, Math.min(0.95, (X.used.length + 0.4) / 1.9), h('span', { text: 'Text ' + (X.used.length + 1) })),
         h('h2', { text: set.title }),
         ar(kind === 'reading' ? 'اقرا النص وجاوب. Not given يعني النص ماقالش.' : 'اقرا الأسئلة الأول، وبعدين شغّل. التسجيل بيتسمع مرتين بس.'),
         top].concat(qs, next, h('p', { cls: 'dim', style: 'text-align:center;margin-top:8px', text: 'Answer every question to continue · جاوب على كل الأسئلة' })));

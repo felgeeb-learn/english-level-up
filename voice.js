@@ -10,7 +10,7 @@
  */
 (function () {
   var TTS_URL = 'https://english-level-up-ai.felgeeb-learn.workers.dev/tts';
-  var SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
+  var SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
   var synth = window.speechSynthesis;
   var EN = ['Samantha (Enhanced)', 'Ava (Enhanced)', 'Serena (Enhanced)', 'Allison (Enhanced)', 'Samantha', 'Ava', 'Allison', 'Serena', 'Karen', 'Daniel', 'Moira', 'Tessa', 'Google UK English Female', 'Google US English', 'Microsoft Aria', 'Microsoft Libby', 'Microsoft Sonia'];
 
@@ -149,43 +149,119 @@
     } catch (e) {}
   }
 
-  function speakServer(text, u) {
-    var my = ++seq;
-    stopAudio();
-    unlockAudio();
-    var a = audioEl();
-    fetch(TTS_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ args: { text: text.slice(0, 600), lang: 'en' } }),
-    })
-      .then(function (r) {
+  // Split long text at sentence ends. The voice service takes 600 characters at
+  // a time; before this, everything after character 600 was silently dropped.
+  function chunks(text) {
+    var parts = String(text).replace(/\s+/g, ' ').match(/[^.!?\u2026]+[.!?\u2026]*["'\u201d\u00bb)]*\s*/g) || [text];
+    var out = [];
+    var cur = '';
+    parts.forEach(function (p) {
+      while (p.length > 480) {
+        var cut = p.lastIndexOf(' ', 480);
+        if (cut < 100) cut = 480;
+        if (cur.trim()) out.push(cur.trim());
+        cur = '';
+        out.push(p.slice(0, cut).trim());
+        p = p.slice(cut);
+      }
+      if ((cur + p).length > 480) {
+        out.push(cur.trim());
+        cur = '';
+      }
+      cur += p;
+    });
+    if (cur.trim()) out.push(cur.trim());
+    return out.filter(Boolean);
+  }
+
+  // Every clip is kept on the phone, so replaying costs nothing and works
+  // even when the daily voice allowance has run out.
+  var STORE = 'elu-voice-v1';
+  function clip(text) {
+    var key = 'https://voice.local/' + encodeURIComponent(text);
+    var cached = window.caches
+      ? caches.open(STORE).then(function (c) { return c.match(key); }).catch(function () { return null; })
+      : Promise.resolve(null);
+    return cached.then(function (hit) {
+      if (hit) return hit.blob();
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 12000);
+      return fetch(TTS_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ args: { text: text, lang: 'en' } }),
+        signal: ctrl ? ctrl.signal : undefined,
+      }).then(function (r) {
+        clearTimeout(t);
         if (!r.ok) throw new Error('tts ' + r.status);
         return r.blob();
-      })
-      .then(function (b) {
+      }, function (e) { clearTimeout(t); throw e; }).then(function (b) {
+        if (b.size < 200 || /json|text/.test(b.type)) throw new Error('tts empty');
+        if (window.caches) {
+          caches.open(STORE).then(function (c) {
+            return c.put(key, new Response(b, { headers: { 'content-type': b.type || 'audio/mpeg' } }));
+          }).catch(function () {});
+        }
+        return b;
+      });
+    });
+  }
+
+  function speakServer(text, u) {
+    stopAudio();
+    var my = ++seq;
+    unlockAudio();
+    var a = audioEl();
+    var list = chunks(text);
+    var rate = Number(u.rate) || 0.95;
+    var speed = rate >= 0.9 ? 1 : Math.max(0.7, rate); // "Play slowly" really slows down
+    var started = false;
+    function rest(i) {
+      var v = new SpeechSynthesisUtterance(list.slice(i).join(' '));
+      v.lang = u.lang || 'en-GB';
+      v.rate = u.rate;
+      v.onend = function () { if (my === seq) fire(u, 'end'); };
+      v.onerror = function () { if (my === seq) fire(u, 'end'); };
+      if (!started) fire(u, 'start');
+      speakLocal(v);
+    }
+    function play(i) {
+      if (my !== seq) return;
+      if (i >= list.length) return fire(u, 'end');
+      var next = list[i + 1] ? clip(list[i + 1]).catch(function () {}) : null; // ready before it is needed
+      clip(list[i]).then(function (b) {
         if (my !== seq) return;
         var url = URL.createObjectURL(b);
-        a.onended = function () {
+        var over = false;
+        var done = function (ok) {
+          if (over) return;
+          over = true;
           try { URL.revokeObjectURL(url); } catch (e) {}
-          if (my === seq) fire(u, 'end');
+          if (my !== seq) return;
+          if (ok) play(i + 1);
+          else rest(i);
         };
-        a.onerror = function () {
-          if (my === seq) speakLocal(u);
-        };
+        a.onended = function () { done(true); };
+        a.onerror = function () { done(false); };
         a.src = url;
+        a.playbackRate = speed;
+        try { a.preservesPitch = a.webkitPreservesPitch = true; } catch (e) {}
         var p = a.play();
-        if (p && p.then) {
-          p.then(function () { fire(u, 'start'); }).catch(function () {
-            if (my === seq) speakLocal(u);
-          });
-        } else {
-          fire(u, 'start');
-        }
-      })
-      .catch(function () {
-        if (my === seq) speakLocal(u);
-      });
+        if (p && p.then) p.then(function () { a.playbackRate = speed; if (!started) { started = true; fire(u, 'start'); } }, function () { done(false); });
+        return next;
+      }).catch(function () { if (my === seq) rest(i); });
+    }
+    play(0);
+  }
+
+  // iPhone only lets the built-in voice talk later if it has "spoken" once from a tap.
+  function unlockVoice() {
+    try {
+      if (!speakRaw) return;
+      var u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      speakRaw(u);
+    } catch (e) {}
   }
 
   if (synth) {
@@ -205,7 +281,8 @@
     };
   }
 
-  document.addEventListener('touchstart', function () { unlockAudio(); }, { once: true, passive: true });
+  document.addEventListener('touchend', function () { unlockAudio(); unlockVoice(); }, { once: true, passive: true });
   document.addEventListener('click', function () { unlockAudio(); }, { once: true });
+  window.EluAudio = { el: audioEl, unlock: unlockAudio };
   if (document.body) audioEl();
 })();

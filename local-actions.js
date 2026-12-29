@@ -162,6 +162,8 @@
         confidence: a.confidence,
         borderline: a.borderline,
         capReason: a.capReason,
+        band: a.band,
+        bands: a.bands,
         takenAt: new Date().toISOString(),
       };
       e.data.placement = placement;

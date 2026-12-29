@@ -424,26 +424,6 @@
     active.stop();
   }
 
-  var warmed = false;
-  function warmMic() {
-    if (warmed) return;
-    warmed = true;
-    try {
-      navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then(function (stream) {
-          stream.getTracks().forEach(function (t) {
-            try {
-              t.stop();
-            } catch (e) {}
-          });
-        })
-        .catch(function () {});
-    } catch (e) {}
-  }
-  document.addEventListener('touchend', warmMic, { once: true, passive: true });
-  document.addEventListener('click', warmMic, { once: true });
-
   function watchBusySend(btn) {
     if (!btn || !btn.disabled) return;
     var thinking = false;

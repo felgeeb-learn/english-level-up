@@ -14,6 +14,15 @@
   var LIMIT = 12; // learner turns before the talk wraps itself up
 
   function key(k) { return 'elu-coach-' + k + '-' + U.profile(); }
+
+  /* Free plan: one AI-checked talk per student per day. Everything else (the scenes,
+     the questions, the mistake notebook, the report) keeps working without the AI.
+     The paid voice is never used here at all - the coach speaks with the phone voice. */
+  var AI_PER_DAY = 1;
+  function qkey() { return 'elu-ai-used-' + U.profile() + '-' + U.day(); }
+  function aiUsed() { return Number(U.read(qkey()) || 0) || 0; }
+  function aiLeft() { return Math.max(0, AI_PER_DAY - aiUsed()); }
+  function useAI() { U.write(qkey(), aiUsed() + 1); }
   function norm(t) { return String(t || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
 
   function book() { return U.read(key('mistakes')) || []; }
@@ -132,6 +141,7 @@
     /* ---- the talk ---- */
     function talk(s, card) {
       var hist = [], turns = [], fixes = [], ups = [], busy = false, offline = 0, step = 0, started = Date.now(), suggested = '';
+      var aiOn = aiLeft() > 0, counted = false;
       var log = h('div', { 'aria-live': 'polite' });
       var help = h('div', {}), status = h('p', { cls: 'dim', role: 'status', style: 'min-height:21px;text-align:center' });
       var input = h('input', { type: 'text', 'aria-label': 'Your reply in English', placeholder: 'Type in English…', maxlength: '600', autocomplete: 'off', enterkeyhint: 'send' });
@@ -141,6 +151,7 @@
       show([
         h('div', { cls: 'row', style: 'justify-content:space-between' }, [h('p', { cls: 'd', style: 'font-weight:800;font-size:19px', text: s.icon + ' ' + s.t }), h('button', { cls: 'link', onclick: function () { turns.length ? report() : menu(s.ielts ? 'ielts' : 'talk'); } }, 'Finish · إنهاء')]),
         card ? h('details', { cls: 'card' }, [h('summary', { text: card.q }), h('ul', { style: 'margin:0;padding-inline-start:20px' }, card.c.map(function (x) { return h('li', { text: x }); }))]) : null,
+        !aiOn ? h('div', { cls: 'note', role: 'status' }, [h('p', { text: 'Your AI-checked talk for today is used. This talk still runs - the coach asks the questions and your answers are saved - but there is no AI correction until tomorrow.' }), ar('حصتك المجانية من المدرب الذكي خلصت النهاردة. المحادثة شغالة والأسئلة بتتغير، لكن مفيش تصحيح من الـAI لحد بكرة.')]) : null,
         log, help, h('div', { cls: 'dock' }, [status, h('div', { cls: 'row' }, [mic, form])]),
       ]);
       var me = run;
@@ -189,11 +200,13 @@
         turns.push({ text: text, seconds: seconds || 0 });
         var before = hist.slice();
         hist.push({ role: 'learner', text: text });
+        if (!aiOn) { busy = false; send.disabled = false; status.textContent = ''; return scripted('quota'); }
         status.textContent = 'Coach is thinking… · المدرب بيفكر';
         ask(s, level, before, text, turns.length).then(function (d) {
           if (!active()) return;
           busy = false; send.disabled = false; status.textContent = '';
           if (!d) return scripted();
+          if (!counted) { counted = true; useAI(); aiOn = aiLeft() > 0; }
           offline = 0;
           var better = String(d.correction || '').trim();
           if (better && norm(better) !== norm(text)) {
@@ -210,8 +223,9 @@
         });
       }
       /* The AI is not answering: keep the learner talking with prepared questions, and say so. */
-      function scripted() {
-        if (!offline) log.appendChild(h('div', { cls: 'note bad', role: 'status' }, [h('p', { text: 'The AI coach isn’t answering right now, so I can’t correct you. Keep practising with these questions — I’ll reconnect when it’s back.' }), ar('المدرب الذكي مش بيرد دلوقتي، فمفيش تصحيح. كمّل على الأسئلة دي وهيرجع لوحده أول ما يشتغل.')]));
+      function scripted(reason) {
+        if (reason === 'quota' && !offline) log.appendChild(h('div', { cls: 'note', role: 'status' }, [h('p', { text: 'Practice mode: the AI correction for today is used up, so I keep asking the questions and you keep answering. Tomorrow it checks your English again.' }), ar('وضع التدريب: تصحيح الـAI خلص النهاردة، فمش هصحح. هفضل أسأل وانت تجاوب، وبكرة يرجع يصحح.')]));
+        else if (!offline) log.appendChild(h('div', { cls: 'note bad', role: 'status' }, [h('p', { text: 'The AI coach isn’t answering right now, so I can’t correct you. Keep practising with these questions — I’ll reconnect when it’s back.' }), ar('المدرب الذكي مش بيرد دلوقتي، فمفيش تصحيح. كمّل على الأسئلة دي وهيرجع لوحده أول ما يشتغل.')]));
         offline++; step++; suggested = '';
         var q = s.qs[step];
         if (q) { coach(q); after(); } else report();

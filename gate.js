@@ -55,7 +55,7 @@
       sha(v).then(function (h) {
         if (HASHES.indexOf(h) < 0) { paint("That code is not valid · الكود ده مش صح"); return; }
         var dev = device();
-        fetch(AI + "/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: v, device: dev }) })
+        fetch(AI + "/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ args: { code: v, device: dev } }) })
           .then(function (r) { return r.json(); })
           .then(function (j) {
             if (j && j.data && j.data.ok === false) { paint("This code is already in use on another device · الكود ده مستخدم على جهاز تاني"); return; }
